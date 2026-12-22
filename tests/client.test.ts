@@ -263,11 +263,60 @@ describe('transcribeAudio', () => {
     await expect(transcribeAudio(CONFIG, blob, { fetchImpl: failing })).rejects.toMatchObject({
       code: 'not_found',
     });
+    try {
+      await transcribeAudio(CONFIG, blob, { fetchImpl: failing });
+    } catch (err) {
+      expect((err as Error).message).toContain('DashScope');
+      expect((err as Error).message).toContain('qwen3-asr-flash');
+    }
 
     const missingText = (async () => jsonResponse({})) as typeof fetch;
     await expect(
       transcribeAudio(CONFIG, blob, { fetchImpl: missingText }),
     ).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  it('supports DashScope Qwen-ASR via chat/completions input_audio', async () => {
+    let calledUrl = '';
+    let headers: Record<string, string> = {};
+    let body: {
+      model: string;
+      stream: boolean;
+      messages: Array<{
+        role: string;
+        content: Array<{ type: string; input_audio?: { data: string } }>;
+      }>;
+      asr_options: Record<string, unknown>;
+    } | null = null;
+    const fetchImpl = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      calledUrl = String(url);
+      headers = init?.headers as Record<string, string>;
+      body = JSON.parse(String(init?.body)) as typeof body;
+      return jsonResponse({ choices: [{ message: { content: ' 你好 ' } }] });
+    }) as typeof fetch;
+
+    const blob = new Blob(['fake-audio'], { type: 'audio/webm;codecs=opus' });
+    const text = await transcribeAudio(CONFIG, blob, {
+      protocol: 'dashscope-chat',
+      language: 'zh',
+      prompt: 'previous words',
+      fetchImpl,
+    });
+
+    expect(text).toBe('你好');
+    expect(calledUrl).toBe('https://api.example.com/v1/chat/completions');
+    expect(headers.Authorization).toBe('Bearer sk-secret');
+    expect(body).not.toBeNull();
+    expect(body!.model).toBe('test-model');
+    expect(body!.stream).toBe(false);
+    expect(body!.asr_options).toEqual({ enable_itn: false, language: 'zh' });
+    expect(body!.messages).toHaveLength(1);
+    expect(body!.messages[0]!.role).toBe('user');
+    const part = body!.messages[0]!.content[0]!;
+    expect(part.type).toBe('input_audio');
+    const dataUri = part.input_audio!.data;
+    expect(dataUri.startsWith('data:audio/webm;base64,')).toBe(true);
+    expect(atob(dataUri.split(',')[1]!)).toBe('fake-audio');
   });
 });
 

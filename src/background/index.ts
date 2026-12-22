@@ -396,6 +396,7 @@ async function handleAsrStart(raw: unknown): Promise<Record<string, unknown>> {
       tabId,
       sessionId,
       config,
+      protocol: settings.asr.protocol,
       language: settings.asr.language,
       chunkMs: ASR_CHUNK_MS,
     });

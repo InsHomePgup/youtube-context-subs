@@ -111,6 +111,27 @@ describe('mergePartialSettings', () => {
   });
 });
 
+describe('ASR protocol settings', () => {
+  it('defaults to openai-transcriptions and validates explicit values', () => {
+    expect(mergeSettings({}).asr.protocol).toBe('openai-transcriptions');
+    expect(mergeSettings({ asr: { protocol: 'dashscope-chat' } }).asr.protocol).toBe(
+      'dashscope-chat',
+    );
+    expect(mergeSettings({ asr: { protocol: 'bogus' } }).asr.protocol).toBe(
+      'openai-transcriptions',
+    );
+  });
+
+  it('keeps the current protocol on partial merges when absent', () => {
+    const current = mergeSettings({
+      asr: { protocol: 'dashscope-chat', model: 'qwen3-asr-flash' },
+    });
+    const merged = mergePartialSettings(current, { api: { model: 'x' } });
+    expect(merged.asr.protocol).toBe('dashscope-chat');
+    expect(merged.asr.model).toBe('qwen3-asr-flash');
+  });
+});
+
 describe('parseGlossary', () => {
   it('parses = and full-width ＝ lines, ignores junk', () => {
     const glossary = parseGlossary(

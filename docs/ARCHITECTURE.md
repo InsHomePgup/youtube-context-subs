@@ -87,7 +87,7 @@ stateDiagram-v2
 | `GET_STATE` / `RETRY` / `PREFETCH_ALL` / `RELOAD` | popup → content | 查询状态、重试失败批次、预翻译全片、清缓存后重建调度 |
 | `ASR_START` | popup → background | 传入 `tabId` + `streamId`（popup 内用 `tabCapture.getMediaStreamId` 获取） |
 | `ASR_STOP` / `ASR_STATUS` | popup/content → background | 停止、查询会话 |
-| `ASR_OFFSCREEN_START` / `ASR_OFFSCREEN_STOP` | background → offscreen | 启动/停止录音 |
+| `ASR_OFFSCREEN_START` / `ASR_OFFSCREEN_STOP` | background → offscreen | 启动/停止录音（携带 `config`、`protocol`、`language`、`chunkMs`） |
 | `ASR_CHUNK` / `ASR_ERROR` | offscreen → background | 分片转写结果 / 错误 |
 | `ASR_CHUNK` / `ASR_ERROR` / `ASR_STATE` | background → content | 转发给页面做实时翻译与展示 |
 | `ASR_OFFSCREEN_STOPPED` | offscreen → background | 致命错误或停止后的清理 |
@@ -107,6 +107,7 @@ ASR 会话同一时间只允许一个；新会话启动、标签页关闭/刷新
 - **内容脚本不做跨域请求**：MV3 内容脚本受页面 CORS 限制，翻译/测试/ASR 请求统一走 background 或 offscreen，配合 `optional_host_permissions`。
 - **缓存键含 endpoint 与模型**：避免换网关/换模型后误用旧译文；`previous` 只取源文本参与哈希，前文译文暂时缺失时仍可命中缓存。
 - **调度器不 Abort 进行中的请求**：切换播放位置时让在途请求完成并写缓存，新播放头立刻成为最高优先级。
+- **ASR 双协议**：`transcribeAudio` 支持 `openai-transcriptions`（multipart `/audio/transcriptions`）与 `dashscope-chat`（`/chat/completions` + `input_audio` Data URI，模型 `qwen3-asr-flash`）；offscreen 会话携带 `settings.asr.protocol`。DashScope 的 system 消息虽可放背景词，但对非语音音频容易复读提示词，所以 Qwen-ASR 路径不发送上一段转写，只保留翻译阶段的上下文。
 - **ASR 不用流式 WebSocket**：不同 OpenAI 兼容网关的实时协议差异大；10 秒分片 + HTTP 转写 + 上下文翻译兼容性最好，代价是延迟。
 - **Offscreen 把音频接回 `AudioContext.destination`**：`tabCapture` 会接管标签页音频输出，不接回则视频无声；同时用 Analyser 峰值跳过静音分片。
 - **原生字幕隐藏用 class 切换**：仅当叠加层有内容且开关打开时给播放器加 `ytcs-hide-native`；DOM 兜底模式仍可读取节点文本更新。

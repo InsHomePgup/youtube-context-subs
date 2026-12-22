@@ -65,9 +65,12 @@ export interface ApiConfig {
   model: string;
 }
 
+export type AsrProtocol = 'openai-transcriptions' | 'dashscope-chat';
+
 export interface AsrSettings {
   /** Use the same base URL / key as the translation API (model may differ). */
   reuseTranslationApi: boolean;
+  protocol: AsrProtocol;
   baseUrl: string;
   apiKey: string;
   model: string;

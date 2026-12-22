@@ -50,6 +50,10 @@ function mergeWithFallback(raw: unknown, fallback: ExtensionSettings): Extension
 
   const asr: AsrSettings = {
     reuseTranslationApi: bool(asrRaw.reuseTranslationApi, fallback.asr.reuseTranslationApi),
+    protocol:
+      asrRaw.protocol === 'dashscope-chat' || asrRaw.protocol === 'openai-transcriptions'
+        ? asrRaw.protocol
+        : fallback.asr.protocol,
     baseUrl: str(asrRaw.baseUrl, fallback.asr.baseUrl).trim(),
     apiKey: str(asrRaw.apiKey, fallback.asr.apiKey).trim(),
     model: str(asrRaw.model, fallback.asr.model).trim(),

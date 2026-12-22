@@ -3,10 +3,10 @@
 给 YouTube 视频叠加 **上下文感知的 AI 翻译字幕** 的 Chrome Manifest V3 扩展：
 
 - **有字幕**：读取人工字幕或 YouTube 自动字幕，整句分批翻译，叠加双语/仅译文。
-- **没字幕**：可选实时 AI 语音识别兜底（`tabCapture` + Offscreen 文档 + Whisper 兼容接口），识别后再翻译。
+- **没字幕**：可选实时 AI 语音识别兜底（`tabCapture` + Offscreen 文档 + Whisper 兼容 `/audio/transcriptions` 或 DashScope Qwen-ASR），识别后再翻译。
 - **自带 Key、自定义地址**：任意 OpenAI 兼容 API（Base URL / API Key / 模型），请求直接从扩展发往你的接口。
 - **上下文翻译**：每次请求携带视频标题/频道/简介、术语表、最近 4 句上文（含译文）和接下来 3 句原文。
-- **工程化**：Vite 8（Rolldown）+ React 19 + TypeScript 7 + CRXJS 3 + Vitest 5，核心逻辑与浏览器依赖解耦，105 个单元测试。
+- **工程化**：Vite 8（Rolldown）+ React 19 + TypeScript 7 + CRXJS 3 + Vitest 5，核心逻辑与浏览器依赖解耦，110 个单元测试。
 
 ## 为什么做、和已有项目的关系
 
@@ -51,7 +51,9 @@
 - 通过 `chrome.tabCapture` 捕获当前标签页音频（需点击扩展图标，Chrome 要求用户手势）；
 - Offscreen 文档用 `MediaRecorder` 每约 10 秒生成一个独立音频分片，并把捕获的音频接回扬声器（避免视频被静音）；
 - 用 256 点 FFT 能量峰值跳过静音分片，避免 Whisper 对静音产生幻觉；
-- 分片发往 OpenAI 兼容的 `/audio/transcriptions`（默认复用翻译 API 的 Base URL/Key，可单独配置），上一段转写文本作为下一段的 `prompt`；
+- 分片按所选协议转写（默认复用翻译 API 的 Base URL/Key，可单独配置）：
+  - 默认 OpenAI 兼容 `/audio/transcriptions`（multipart，Whisper 系模型）；上一段转写文本作为下一段的 `prompt`；
+  - DashScope Qwen-ASR（`/chat/completions` + `input_audio` Data URI，如 `qwen3-asr-flash`）；阿里云百炼不提供 `/audio/transcriptions`，复用百炼时选此项；
 - 识别文本立即用最近几段作为上下文翻译，并显示在叠加层（约 6–14 秒展示窗口，暂停时保持）；
 - 任意时刻可在弹窗停止；切换视频、关闭标签页或页面跳转会自动停止。
 
@@ -103,9 +105,12 @@ pnpm build
 
 ### 2. 语音识别（ASR）
 
+- 接口协议：
+  - **OpenAI 兼容 `/audio/transcriptions`**（默认）：multipart 上传 `file`、`model`，可选 `language`、`prompt`，适用于 `whisper-1`、`whisper-large-v3` 等 Whisper 兼容接口；
+  - **DashScope Qwen-ASR**：走 OpenAI 兼容 `/chat/completions`，`messages[].content` 使用 `input_audio` Data URI（如模型 `qwen3-asr-flash`）。阿里云百炼/DashScope **没有** `/audio/transcriptions` 端点，复用百炼时请选择此项；切换协议时界面会自动把默认模型从 `whisper-1` 改为 `qwen3-asr-flash`。
 - 默认复用翻译 API 的 Base URL 与 Key，模型默认 `whisper-1`；可关闭复用单独填写。
-- 接口遵循 OpenAI `POST /audio/transcriptions`（multipart：`file`、`model`、可选 `language`、`prompt`）。
-- 需要服务商支持 `webm/opus`（Chrome `MediaRecorder` 默认输出）；如你的服务只支持 wav/mp3，需要在网关侧转码。
+- 两种协议都支持 Chrome `MediaRecorder` 的 `webm/opus` 分片；若服务商只接受 wav/mp3，需要在网关侧转码。
+- 如果误用 `/audio/transcriptions` 访问 DashScope 得到 404，错误提示会直接告知切换协议与模型名。
 
 ### 3. 上下文 / 显示
 
@@ -128,7 +133,7 @@ flowchart LR
     OFF["Offscreen Document<br/>tabCapture 录音 / 转写"]
   end
   API["你的 OpenAI 兼容 API"]
-  ASR["你的 /audio/transcriptions"]
+  ASR["你的 ASR 接口<br/>/audio/transcriptions 或 Qwen-ASR /chat/completions"]
 
   MAIN <-->|postMessage 桥| CON
   VID <--> CON
@@ -138,7 +143,7 @@ flowchart LR
   BG -->|chat/completions| API
   BG -->|ASR 状态 / 分片转发| CON
   OFF -->|ASR_CHUNK / ERROR| BG
-  OFF -->|audio/transcriptions| ASR
+  OFF -->|ASR 请求| ASR
   CON -.->|getMediaStreamId 在弹窗点击时| OFF
 ```
 
@@ -157,7 +162,7 @@ src/
   offscreen/            tabCapture 音频采集、分片、转写
   popup/ options/       React UI
   ui/                   共享样式 token
-tests/                  105 个 Vitest 单元测试
+tests/                  110 个 Vitest 单元测试
 ```
 
 ## 开发
@@ -176,7 +181,7 @@ pnpm icons        # 重新生成扩展图标（无外部依赖）
 
 - 不上传视频、Cookie、YouTube 账号信息；无遥测、无自建服务器。
 - API Key、设置、翻译缓存只存在本机 `chrome.storage.local`；ASR 会话元数据存在 `chrome.storage.session`。
-- 文本只发送到你配置的 API 地址：翻译发到 `/chat/completions`，ASR 发到 `/audio/transcriptions`。
+- 文本只发送到你配置的 API 地址：翻译发到 `/chat/completions`，ASR 发到 `/audio/transcriptions`（OpenAI 协议）或 `/chat/completions`（DashScope Qwen-ASR）。
 - 权限说明：
 
 | 权限 | 用途 |
@@ -192,7 +197,7 @@ pnpm icons        # 重新生成扩展图标（无外部依赖）
 - 仅支持普通 `/watch` 视频；**直播与 Shorts 暂不支持**。
 - YouTube 的 `/api/timedtext` 需要播放器签发的 `pot`，直接请求常返回空；本扩展通过拦截 + 触发播放器轨道加载绕过。若 YouTube 改版导致失败，会退化为页面字幕实时翻译或提示开启实时 ASR。
 - 实时 ASR 有明显延迟（约 10 秒分片 + 转写/翻译时间），且按「收到后展示约 6–14 秒」近似同步；它不是逐词实时字幕。
-- 实时 ASR 依赖服务商支持 `webm` 上传与模型名一致；静音判断使用音频能量阈值，极低音量语音可能被跳过。
+- 实时 ASR 依赖服务商支持所选协议、`webm/opus` 上传与模型名一致；DeepSeek 等纯文本模型不能用于 ASR，阿里云百炼需选择 DashScope Qwen-ASR + `qwen3-asr-flash`。静音判断使用音频能量阈值，极低音量语音可能被跳过。
 - 翻译效果取决于你选择的模型与提示词；专业术语建议维护术语表。
 - 自动化冒烟使用 mock YouTube 页面 + mock OpenAI 接口验证了「拦截字幕 → 清洗分句 → 翻译 → 叠加显示 → 原生隐藏」全链路；真实 Chrome 的 `tabCapture` 需要点击扩展图标获得用户手势，无法在无头自动化中验证，需手动在真实视频页确认。
 

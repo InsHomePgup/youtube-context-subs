@@ -19,6 +19,7 @@ import { MSG } from '@/shared/messages';
 import { TARGET_LANGUAGES } from '@/shared/lang';
 import type {
   ApiConfig,
+  AsrProtocol,
   AsrSettings,
   BatchSettings,
   ContextSettings,
@@ -223,6 +224,20 @@ export function OptionsApp(): ReactElement {
     }
   };
 
+  const handleAsrProtocolChange = (protocol: AsrProtocol): void => {
+    setSettings((prev) => {
+      if (!prev) return prev;
+      const currentModel = prev.asr.model.trim();
+      let model = prev.asr.model;
+      if (protocol === 'dashscope-chat' && (!currentModel || currentModel === 'whisper-1')) {
+        model = 'qwen3-asr-flash';
+      } else if (protocol === 'openai-transcriptions' && currentModel === 'qwen3-asr-flash') {
+        model = 'whisper-1';
+      }
+      return { ...prev, asr: { ...prev.asr, protocol, model } };
+    });
+  };
+
   const handleExport = (): void => {
     const payload = mergeSettings(settings);
     const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], {
@@ -425,7 +440,34 @@ export function OptionsApp(): ReactElement {
       <section className="section">
         <div className="section-head">
           <h2>2. 语音识别（无字幕视频兜底）</h2>
-          <p className="hint">OpenAI 兼容 /audio/transcriptions，如 whisper-1、whisper-large-v3。</p>
+          <p className="hint">支持 Whisper 兼容 /audio/transcriptions 与 DashScope Qwen-ASR。</p>
+        </div>
+
+        <div className="grid">
+          <label className="field full">
+            <span>接口协议</span>
+            <select
+              value={settings.asr.protocol}
+              onChange={(event) =>
+                handleAsrProtocolChange(
+                  event.target.value === 'dashscope-chat'
+                    ? 'dashscope-chat'
+                    : 'openai-transcriptions',
+                )
+              }
+            >
+              <option value="openai-transcriptions">
+                OpenAI 兼容 /audio/transcriptions（Whisper：whisper-1 等）
+              </option>
+              <option value="dashscope-chat">
+                DashScope Qwen-ASR（/chat/completions + input_audio：qwen3-asr-flash）
+              </option>
+            </select>
+            <span className="hint">
+              阿里云百炼/DashScope 不提供 /audio/transcriptions；复用它时请选择 DashScope
+              Qwen-ASR，模型填 qwen3-asr-flash。
+            </span>
+          </label>
         </div>
 
         <label className="switch-row">
@@ -483,7 +525,7 @@ export function OptionsApp(): ReactElement {
             <span>ASR 模型</span>
             <input
               type="text"
-              placeholder="whisper-1"
+              placeholder={settings.asr.protocol === 'dashscope-chat' ? 'qwen3-asr-flash' : 'whisper-1'}
               value={settings.asr.model}
               onChange={(event) => patchAsr({ model: event.target.value })}
               spellCheck={false}

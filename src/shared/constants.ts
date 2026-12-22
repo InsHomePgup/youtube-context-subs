@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   },
   asr: {
     reuseTranslationApi: true,
+    protocol: 'openai-transcriptions',
     baseUrl: '',
     apiKey: '',
     model: 'whisper-1',

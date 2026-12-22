@@ -1,5 +1,6 @@
 import { TRANSCRIBE_TIMEOUT_MS, TRANSLATE_TIMEOUT_MS } from '@/shared/constants';
 import type {
+  AsrProtocol,
   TranslateBatchPayload,
   TranslateErrorCode,
   TranslateItem,
@@ -291,22 +292,39 @@ export async function translateBatch(
 }
 
 export interface TranscribeOptions extends RequestOptions {
+  protocol?: AsrProtocol;
   language?: string;
   prompt?: string;
   filename?: string;
 }
 
-/** Transcribe an audio blob with an OpenAI-compatible /audio/transcriptions endpoint. */
-export async function transcribeAudio(
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const step = 0x4000;
+  for (let i = 0; i < bytes.length; i += step) {
+    const slice = bytes.subarray(i, i + step);
+    let part = '';
+    for (let j = 0; j < slice.length; j++) part += String.fromCharCode(slice[j]!);
+    binary += part;
+  }
+  return btoa(binary);
+}
+
+async function blobToDataUri(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const mime = (blob.type || 'audio/webm').split(';')[0]!.trim() || 'audio/webm';
+  return `data:${mime};base64,${bytesToBase64(bytes)}`;
+}
+
+async function transcribeOpenAiAudio(
   config: ApiConfigLike,
   audio: Blob,
-  opts: TranscribeOptions = {},
+  opts: TranscribeOptions,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
 ): Promise<string> {
-  assertConfig(config);
   const endpoint = normalizeTranscriptionsUrl(config.baseUrl);
   const label = describeEndpoint(endpoint);
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  const timeoutMs = opts.timeoutMs ?? TRANSCRIBE_TIMEOUT_MS;
 
   const form = new FormData();
   form.append('file', audio, opts.filename ?? 'chunk.webm');
@@ -326,7 +344,14 @@ export async function transcribeAudio(
 
   if (!response.ok) {
     const body = await response.text().catch(() => '');
-    throw classifyHttpError(response.status, body, label, config.apiKey);
+    const error = classifyHttpError(response.status, body, label, config.apiKey);
+    if (response.status === 404) {
+      throw new TranslateError(
+        `${error.message}。提示：DashScope/百炼没有 /audio/transcriptions 端点；请在设置 → 语音识别把“接口协议”改为 DashScope Qwen-ASR，并将模型填为 qwen3-asr-flash。`,
+        error.code,
+      );
+    }
+    throw error;
   }
 
   let data: unknown;
@@ -339,6 +364,87 @@ export async function transcribeAudio(
     throw new TranslateError('转写接口返回中缺少 text 字段', 'invalid_response');
   }
   return data.text.trim();
+}
+
+/**
+ * DashScope Qwen-ASR (e.g. qwen3-asr-flash) is exposed through OpenAI-compatible
+ * /chat/completions with an `input_audio` Data URI part, not /audio/transcriptions.
+ */
+async function transcribeDashScopeChat(
+  config: ApiConfigLike,
+  audio: Blob,
+  opts: TranscribeOptions,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<string> {
+  const endpoint = normalizeChatCompletionsUrl(config.baseUrl);
+  const label = describeEndpoint(endpoint);
+  const dataUri = await blobToDataUri(audio);
+
+  const asrOptions: Record<string, unknown> = { enable_itn: false };
+  if (opts.language?.trim()) asrOptions.language = opts.language.trim();
+
+  // A previous-transcript system message can make Qwen-ASR echo the prompt on
+  // non-speech audio, so it is omitted here; translation still gets full context.
+  const response = await fetchWithTimeout(
+    fetchImpl,
+    endpoint,
+    {
+      method: 'POST',
+      headers: authHeaders(config.apiKey),
+      body: JSON.stringify({
+        model: config.model,
+        stream: false,
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'input_audio', input_audio: { data: dataUri } }],
+          },
+        ],
+        asr_options: asrOptions,
+      }),
+    },
+    timeoutMs,
+  );
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    const error = classifyHttpError(response.status, body, label, config.apiKey);
+    if (response.status === 404) {
+      throw new TranslateError(
+        `${error.message}。提示：DashScope Qwen-ASR 的模型名请填 qwen3-asr-flash。`,
+        error.code,
+      );
+    }
+    throw error;
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new TranslateError('转写接口返回的不是有效 JSON', 'invalid_response');
+  }
+  const content = extractContent(data).trim();
+  if (!content) {
+    throw new TranslateError('转写接口返回内容为空', 'invalid_response');
+  }
+  return content;
+}
+
+/** Transcribe an audio blob using the selected ASR protocol. */
+export async function transcribeAudio(
+  config: ApiConfigLike,
+  audio: Blob,
+  opts: TranscribeOptions = {},
+): Promise<string> {
+  assertConfig(config);
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? TRANSCRIBE_TIMEOUT_MS;
+  if (opts.protocol === 'dashscope-chat') {
+    return transcribeDashScopeChat(config, audio, opts, fetchImpl, timeoutMs);
+  }
+  return transcribeOpenAiAudio(config, audio, opts, fetchImpl, timeoutMs);
 }
 
 /** Small ping used by the options page "test connection" button. */

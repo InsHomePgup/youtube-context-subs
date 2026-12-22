@@ -2,7 +2,7 @@ import { transcribeAudio, TranslateError } from '@/core/translate/client';
 import { ASR_CHUNK_MS, ASR_SILENCE_PEAK, TRANSCRIBE_TIMEOUT_MS } from '@/shared/constants';
 import { toRecord } from '@/shared/guards';
 import { MSG } from '@/shared/messages';
-import type { ApiConfig } from '@/shared/types';
+import type { ApiConfig, AsrProtocol } from '@/shared/types';
 
 interface OffscreenSession {
   tabId: number;
@@ -19,6 +19,7 @@ interface OffscreenSession {
   peak: number;
   mimeType: string;
   config: ApiConfig;
+  protocol: AsrProtocol;
   language: string;
   promptTail: string;
   chunkMs: number;
@@ -100,6 +101,7 @@ async function processChunk(
   if (blob.size < 400) return;
   try {
     const text = await transcribeAudio(s.config, blob, {
+      protocol: s.protocol,
       language: s.language || undefined,
       prompt: s.promptTail || undefined,
       filename: fileExtension(s.mimeType),
@@ -208,6 +210,8 @@ async function handleStart(raw: Record<string, unknown>): Promise<Record<string,
   const tabId = typeof raw.tabId === 'number' ? raw.tabId : -1;
   const sessionId = typeof raw.sessionId === 'string' ? raw.sessionId : '';
   const configRaw = toRecord(raw.config);
+  const protocol: AsrProtocol =
+    raw.protocol === 'dashscope-chat' ? 'dashscope-chat' : 'openai-transcriptions';
   const language = typeof raw.language === 'string' ? raw.language.trim() : '';
   const chunkMs =
     typeof raw.chunkMs === 'number' && raw.chunkMs >= 3000 ? raw.chunkMs : ASR_CHUNK_MS;
@@ -275,6 +279,7 @@ async function handleStart(raw: Record<string, unknown>): Promise<Record<string,
     peak: 0,
     mimeType: 'audio/webm',
     config,
+    protocol,
     language,
     promptTail: '',
     chunkMs,
