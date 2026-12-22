@@ -1,0 +1,285 @@
+@import '../ui/base.css';
+
+body {
+  background: var(--surface);
+  min-height: 100vh;
+}
+
+.page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 28px 20px 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.page-header .logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, #3b6cff, #7242f8);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.page-header h1 {
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.page-header p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.section {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.section-head h2 {
+  font-size: 15px;
+}
+
+.section-head .hint {
+  margin: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.grid .full {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 680px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field > span {
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.inline-input {
+  display: flex;
+  gap: 6px;
+}
+
+.inline-input input {
+  flex: 1;
+  min-width: 0;
+}
+
+.inline-input .btn {
+  flex: none;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.presets .btn {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.slider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+
+@media (max-width: 680px) {
+  .slider-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.slider .slider-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.slider .slider-head .value {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.switch-row .hint {
+  margin-top: 1px;
+}
+
+.test-result {
+  font-size: 12px;
+}
+
+.preview {
+  position: relative;
+  height: 170px;
+  border-radius: 10px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.14), transparent 45%),
+    linear-gradient(135deg, #1b1f2c, #11131a 60%, #1d1a2b);
+  border: 1px solid var(--border);
+}
+
+.preview-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.65);
+  letter-spacing: 0.02em;
+}
+
+.preview-caption {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 88%;
+  text-align: center;
+  border-radius: 8px;
+  padding: 5px 12px;
+  line-height: 1.36;
+  font-family: var(--font);
+  font-weight: 500;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.preview-caption .src {
+  font-size: 0.76em;
+  font-weight: 400;
+  opacity: 0.9;
+  margin-bottom: 2px;
+}
+
+.save-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--border);
+  padding: 12px 20px;
+  z-index: 10;
+}
+
+.save-bar-inner {
+  max-width: 900px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.save-bar .status {
+  flex: 1;
+  min-width: 200px;
+  font-size: 12px;
+}
+
+.save-bar .status.ok {
+  color: var(--ok);
+}
+
+.save-bar .status.error {
+  color: var(--danger);
+}
+
+.save-bar .status.warn {
+  color: var(--warn);
+}
+
+.save-bar .status.muted {
+  color: var(--muted);
+}
+
+.danger-zone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+
+@media (max-width: 680px) {
+  .checkbox-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.note-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: var(--surface);
+}

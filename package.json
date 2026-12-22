@@ -1,0 +1,51 @@
+{
+  "name": "youtube-context-subs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome extension: context-aware AI subtitle translation for YouTube, with custom OpenAI-compatible API and live ASR fallback for videos without captions.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/InsHomePgup/youtube-context-subs.git"
+  },
+  "homepage": "https://github.com/InsHomePgup/youtube-context-subs#readme",
+  "bugs": {
+    "url": "https://github.com/InsHomePgup/youtube-context-subs/issues"
+  },
+  "keywords": [
+    "chrome-extension",
+    "youtube",
+    "subtitles",
+    "translation",
+    "openai",
+    "whisper",
+    "context-aware"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "icons": "node scripts/generate-icons.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^3.0.0",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
