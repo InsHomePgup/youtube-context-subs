@@ -149,7 +149,7 @@ flowchart LR
   CON -.->|getMediaStreamId 在弹窗点击时| OFF
 ```
 
-核心模块边界（详细说明见 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)）：
+核心模块边界（详细说明见 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)）；后续优化计划见 [docs/TODO.md](./docs/TODO.md)。
 
 ```text
 src/
