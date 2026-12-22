@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactElement,
+} from 'react';
 import {
   collectPermissionOrigins,
   loadSettings,
+  mergePartialSettings,
   mergeSettings,
   saveSettings,
 } from '@/core/storage/settings';
@@ -56,6 +64,7 @@ export function OptionsApp(): ReactElement {
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [cacheBusy, setCacheBusy] = useState(false);
   const [cacheStatus, setCacheStatus] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -189,6 +198,48 @@ export function OptionsApp(): ReactElement {
     }
   };
 
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const record = toRecord(parsed);
+      const patch = record && 'settings' in record ? record.settings : parsed;
+      if (!toRecord(patch)) {
+        setSaveStatus({
+          kind: 'error',
+          text: '导入失败：配置文件应为包含 settings 字段的 JSON 对象',
+        });
+        return;
+      }
+      setSettings((prev) => (prev ? mergePartialSettings(prev, patch) : prev));
+      setSaveStatus({
+        kind: 'warn',
+        text: `已从 ${file.name} 导入配置（未填字段保持不变）；请点击「保存设置」并允许访问 API 域名后生效。`,
+      });
+    } catch (err) {
+      setSaveStatus({ kind: 'error', text: `导入失败：${errorMessage(err)}` });
+    }
+  };
+
+  const handleExport = (): void => {
+    const payload = mergeSettings(settings);
+    const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'youtube-context-subs.json';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setSaveStatus({
+      kind: 'info',
+      text: '已导出配置 JSON（包含 API Key，请妥善保管，不要提交到公开仓库）。',
+    });
+  };
+
   if (!settings) {
     return (
       <div className="page">
@@ -236,6 +287,29 @@ export function OptionsApp(): ReactElement {
         <div className="section-head">
           <h2>1. 翻译 API（OpenAI 兼容）</h2>
           <p className="hint">必须填写 Base URL 与模型；API Key 仅保存在本机。</p>
+        </div>
+
+        <div className="presets">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => importInputRef.current?.click()}
+          >
+            导入配置 JSON
+          </button>
+          <button type="button" className="btn" onClick={handleExport}>
+            导出配置 JSON
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={(event) => void handleImportFile(event)}
+          />
+          <span className="hint" style={{ alignSelf: 'center' }}>
+            支持部分字段（如 api.baseUrl / api.apiKey / api.model），导入后点「保存设置」。
+          </span>
         </div>
 
         <div className="presets">

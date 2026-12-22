@@ -34,8 +34,7 @@ function bool(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-/** Merge unknown storage content over defaults, clamping every numeric field. */
-export function mergeSettings(raw: unknown): ExtensionSettings {
+function mergeWithFallback(raw: unknown, fallback: ExtensionSettings): ExtensionSettings {
   const r = asObj(raw);
   const apiRaw = asObj(r.api);
   const asrRaw = asObj(r.asr);
@@ -44,49 +43,46 @@ export function mergeSettings(raw: unknown): ExtensionSettings {
   const batchRaw = asObj(r.batch);
 
   const api: ApiConfig = {
-    baseUrl: str(apiRaw.baseUrl, DEFAULT_SETTINGS.api.baseUrl).trim(),
-    apiKey: str(apiRaw.apiKey, DEFAULT_SETTINGS.api.apiKey).trim(),
-    model: str(apiRaw.model, DEFAULT_SETTINGS.api.model).trim(),
+    baseUrl: str(apiRaw.baseUrl, fallback.api.baseUrl).trim(),
+    apiKey: str(apiRaw.apiKey, fallback.api.apiKey).trim(),
+    model: str(apiRaw.model, fallback.api.model).trim(),
   };
 
   const asr: AsrSettings = {
-    reuseTranslationApi: bool(
-      asrRaw.reuseTranslationApi,
-      DEFAULT_SETTINGS.asr.reuseTranslationApi,
-    ),
-    baseUrl: str(asrRaw.baseUrl, DEFAULT_SETTINGS.asr.baseUrl).trim(),
-    apiKey: str(asrRaw.apiKey, DEFAULT_SETTINGS.asr.apiKey).trim(),
-    model: str(asrRaw.model, DEFAULT_SETTINGS.asr.model).trim(),
-    language: str(asrRaw.language, DEFAULT_SETTINGS.asr.language).trim(),
+    reuseTranslationApi: bool(asrRaw.reuseTranslationApi, fallback.asr.reuseTranslationApi),
+    baseUrl: str(asrRaw.baseUrl, fallback.asr.baseUrl).trim(),
+    apiKey: str(asrRaw.apiKey, fallback.asr.apiKey).trim(),
+    model: str(asrRaw.model, fallback.asr.model).trim(),
+    language: str(asrRaw.language, fallback.asr.language).trim(),
   };
 
   const display: DisplaySettings = {
-    mode: displayRaw.mode === 'translated' ? 'translated' : 'bilingual',
-    fontSize: Math.round(num(displayRaw.fontSize, DEFAULT_SETTINGS.display.fontSize, 14, 64)),
+    mode:
+      displayRaw.mode === 'translated' || displayRaw.mode === 'bilingual'
+        ? displayRaw.mode
+        : fallback.display.mode,
+    fontSize: Math.round(num(displayRaw.fontSize, fallback.display.fontSize, 14, 64)),
     bottomPercent: Math.round(
-      num(displayRaw.bottomPercent, DEFAULT_SETTINGS.display.bottomPercent, 0, 60),
+      num(displayRaw.bottomPercent, fallback.display.bottomPercent, 0, 60),
     ),
-    textOpacity: num(displayRaw.textOpacity, DEFAULT_SETTINGS.display.textOpacity, 0.3, 1),
+    textOpacity: num(displayRaw.textOpacity, fallback.display.textOpacity, 0.3, 1),
     backgroundOpacity: num(
       displayRaw.backgroundOpacity,
-      DEFAULT_SETTINGS.display.backgroundOpacity,
+      fallback.display.backgroundOpacity,
       0,
       0.95,
     ),
-    hideNativeCaptions: bool(
-      displayRaw.hideNativeCaptions,
-      DEFAULT_SETTINGS.display.hideNativeCaptions,
-    ),
+    hideNativeCaptions: bool(displayRaw.hideNativeCaptions, fallback.display.hideNativeCaptions),
   };
 
   const context: ContextSettings = {
-    enabled: bool(contextRaw.enabled, DEFAULT_SETTINGS.context.enabled),
-    useVideoMeta: bool(contextRaw.useVideoMeta, DEFAULT_SETTINGS.context.useVideoMeta),
-    glossaryText: str(contextRaw.glossaryText, DEFAULT_SETTINGS.context.glossaryText),
+    enabled: bool(contextRaw.enabled, fallback.context.enabled),
+    useVideoMeta: bool(contextRaw.useVideoMeta, fallback.context.useVideoMeta),
+    glossaryText: str(contextRaw.glossaryText, fallback.context.glossaryText),
     prefetchAheadBatches: Math.round(
       num(
         contextRaw.prefetchAheadBatches,
-        DEFAULT_SETTINGS.context.prefetchAheadBatches,
+        fallback.context.prefetchAheadBatches,
         0,
         5,
       ),
@@ -94,21 +90,39 @@ export function mergeSettings(raw: unknown): ExtensionSettings {
   };
 
   const batch: BatchSettings = {
-    maxSentences: Math.round(num(batchRaw.maxSentences, DEFAULT_SETTINGS.batch.maxSentences, 1, 30)),
-    maxChars: Math.round(num(batchRaw.maxChars, DEFAULT_SETTINGS.batch.maxChars, 200, 4000)),
+    maxSentences: Math.round(
+      num(batchRaw.maxSentences, fallback.batch.maxSentences, 1, 30),
+    ),
+    maxChars: Math.round(num(batchRaw.maxChars, fallback.batch.maxChars, 200, 4000)),
   };
 
-  const targetLang = str(r.targetLang, DEFAULT_SETTINGS.targetLang).trim();
+  const targetLang = str(r.targetLang, fallback.targetLang).trim();
 
   return {
-    enabled: bool(r.enabled, DEFAULT_SETTINGS.enabled),
-    targetLang: targetLang || DEFAULT_SETTINGS.targetLang,
+    enabled: bool(r.enabled, fallback.enabled),
+    targetLang: targetLang || fallback.targetLang,
     api,
     asr,
     display,
     context,
     batch,
   };
+}
+
+/** Merge unknown storage content over defaults, clamping every numeric field. */
+export function mergeSettings(raw: unknown): ExtensionSettings {
+  return mergeWithFallback(raw, DEFAULT_SETTINGS);
+}
+
+/**
+ * Merge a partial config (e.g. an imported JSON file) over current settings.
+ * Missing sections/fields keep their current values; invalid values fall back too.
+ */
+export function mergePartialSettings(
+  current: ExtensionSettings,
+  patch: unknown,
+): ExtensionSettings {
+  return mergeWithFallback(patch, current);
 }
 
 export async function loadSettings(): Promise<ExtensionSettings> {

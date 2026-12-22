@@ -4,6 +4,7 @@ import {
   collectPermissionOrigins,
   isApiConfigured,
   isAsrConfigured,
+  mergePartialSettings,
   mergeSettings,
   parseGlossary,
   resolveAsrConfig,
@@ -55,6 +56,58 @@ describe('mergeSettings', () => {
     expect(
       mergeSettings({ display: { mode: 'translated' } }).display.mode,
     ).toBe('translated');
+  });
+});
+
+describe('mergePartialSettings', () => {
+  it('merges only provided fields over current settings', () => {
+    const current = mergeSettings({
+      targetLang: 'ja',
+      enabled: false,
+      api: { baseUrl: 'https://old.test/v1', apiKey: 'old-key', model: 'old-model' },
+      display: { fontSize: 40, mode: 'translated' },
+      context: { glossaryText: 'a=甲' },
+    });
+    const merged = mergePartialSettings(current, {
+      api: {
+        baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        apiKey: 'new-key',
+        model: 'deepseek-v4.1-flash',
+      },
+      display: { fontSize: 22 },
+    });
+    expect(merged.api).toEqual({
+      baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      apiKey: 'new-key',
+      model: 'deepseek-v4.1-flash',
+    });
+    expect(merged.targetLang).toBe('ja');
+    expect(merged.enabled).toBe(false);
+    expect(merged.display.fontSize).toBe(22);
+    expect(merged.display.mode).toBe('translated');
+    expect(merged.context.glossaryText).toBe('a=甲');
+  });
+
+  it('falls back to current values for missing/invalid fields and garbage input', () => {
+    const current = mergeSettings({
+      targetLang: 'ko',
+      display: { mode: 'translated', fontSize: 33 },
+      api: { baseUrl: 'https://keep.test/v1', apiKey: 'keep', model: 'keep-model' },
+    });
+    const merged = mergePartialSettings(current, {
+      display: { mode: 'invalid', fontSize: 999 },
+      api: { model: 'only-model' },
+    });
+    expect(merged.targetLang).toBe('ko');
+    expect(merged.display.mode).toBe('translated');
+    expect(merged.display.fontSize).toBe(64);
+    expect(merged.api).toEqual({
+      baseUrl: 'https://keep.test/v1',
+      apiKey: 'keep',
+      model: 'only-model',
+    });
+    expect(mergePartialSettings(current, 'garbage')).toEqual(current);
+    expect(mergePartialSettings(current, null)).toEqual(current);
   });
 });
 
