@@ -511,6 +511,22 @@ export function PopupApp(): ReactElement {
           />
           <span className="value">{display.bottomPercent}%</span>
         </div>
+        <div className="row">
+          <span className="label">文章视图</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={display.showTranscript}
+              onChange={(event) =>
+                updateSettings((prev) => ({
+                  ...prev,
+                  display: { ...prev.display, showTranscript: event.target.checked },
+                }))
+              }
+            />
+            <span>显示完整字幕文稿</span>
+          </label>
+        </div>
       </div>
 
       {isYouTube && (

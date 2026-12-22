@@ -52,6 +52,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   },
   display: {
     mode: 'bilingual',
+    showTranscript: false,
     fontSize: 28,
     bottomPercent: 12,
     textOpacity: 0.95,

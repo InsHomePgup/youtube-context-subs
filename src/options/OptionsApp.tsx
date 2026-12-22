@@ -671,6 +671,17 @@ export function OptionsApp(): ReactElement {
           </label>
         </div>
 
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={settings.display.showTranscript}
+            onChange={(event) => patchDisplay({ showTranscript: event.target.checked })}
+          />
+          <span>
+            默认显示完整字幕文稿面板（文章视图：可回看全文与上文、点击句子跳转、可翻译全文）
+          </span>
+        </label>
+
         <div className="slider-grid">
           <label className="slider">
             <span className="slider-head">

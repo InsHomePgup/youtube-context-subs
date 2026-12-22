@@ -6,7 +6,7 @@
    - `captions/`：字幕解析、清洗、切句、轨道选择、分批与上下文构造。
    - `translate/`：URL 归一化、提示词构造/解析、OpenAI 兼容客户端、翻译调度器。
    - `storage/`：设置合并/校验、翻译缓存（存储适配器可注入）。
-2. **浏览器边界各自收口**：`content/controller.ts` 负责编排状态机，`overlay.ts` 是 Shadow DOM 叠加层，`bridge.ts` 是 MAIN world 命令桥，`domCaptions.ts` 是原生字幕 DOM 兜底，`protocol.ts` 负责边界消息校验；`background` 负责网络请求、权限检查、缓存与 ASR 会话；`offscreen` 只负责音频采集与转写；`inject` 是 MAIN world 的薄桥；`shared/guards.ts` 收口通用运行时类型守卫。
+2. **浏览器边界各自收口**：`content/controller.ts` 负责编排状态机，`overlay.ts` 是当前句叠加层，`transcriptPanel.ts` 是文章视图文稿面板（全文/高亮跟随/点击跳转/翻译全文），`bridge.ts` 是 MAIN world 命令桥，`domCaptions.ts` 是原生字幕 DOM 兜底，`protocol.ts` 负责边界消息校验；`background` 负责网络请求、权限检查、缓存与 ASR 会话；`offscreen` 只负责音频采集与转写；`inject` 是 MAIN world 的薄桥；`shared/guards.ts` 收口通用运行时类型守卫。
 3. **消息显式路由**：所有 `chrome.runtime` 消息带 `target` 字段（`background` / `offscreen` / `content` / `popup`），避免多个上下文相互误收。
 4. **缓存键包含完整语义输入**：提示词版本、模型、接口地址、目标语言、视频信息、术语表、上下文源文本、当前 items 共同参与哈希。
 
@@ -38,6 +38,9 @@
         │
         ▼
   100ms 渲染循环：findActiveSentenceIndex(video.currentTime) → overlay.setCaption
+        │
+        └─ transcriptPanel：全量 sentences 原文 + scheduler.translated 增量同步，
+           高亮当前句并在“跟随中”模式下居中滚动；点击句子回写 video.currentTime
 ```
 
 ### 状态机（ContentState.phase）
@@ -105,6 +108,7 @@ ASR 会话同一时间只允许一个；新会话启动、标签页关闭/刷新
 ## 关键设计取舍
 
 - **内容脚本不做跨域请求**：MV3 内容脚本受页面 CORS 限制，翻译/测试/ASR 请求统一走 background 或 offscreen，配合 `optional_host_permissions`。
+- **文稿面板复用调度器**：`display.showTranscript` 控制面板显隐（持久化在设置里，关闭面板按钮会写回 `false`）；面板只渲染已拿到的 sentences 原文，译文通过 `syncTranslations(scheduler.getTranslatedMap())` 增量补全；「翻译全文」调用调度器的 `prefetchAllBatches()`，不额外发请求。实时模式（DOM 兜底 / 无字幕 ASR）下按分片追加句子与译文。
 - **缓存键含 endpoint 与模型**：避免换网关/换模型后误用旧译文；`previous` 只取源文本参与哈希，前文译文暂时缺失时仍可命中缓存。
 - **调度器不 Abort 进行中的请求**：切换播放位置时让在途请求完成并写缓存，新播放头立刻成为最高优先级。
 - **ASR 双协议**：`transcribeAudio` 支持 `openai-transcriptions`（multipart `/audio/transcriptions`）与 `dashscope-chat`（`/chat/completions` + `input_audio` Data URI，模型 `qwen3-asr-flash`）；offscreen 会话携带 `settings.asr.protocol`。DashScope 的 system 消息虽可放背景词，但对非语音音频容易复读提示词，所以 Qwen-ASR 路径不发送上一段转写，只保留翻译阶段的上下文。

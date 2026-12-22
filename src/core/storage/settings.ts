@@ -65,6 +65,7 @@ function mergeWithFallback(raw: unknown, fallback: ExtensionSettings): Extension
       displayRaw.mode === 'translated' || displayRaw.mode === 'bilingual'
         ? displayRaw.mode
         : fallback.display.mode,
+    showTranscript: bool(displayRaw.showTranscript, fallback.display.showTranscript),
     fontSize: Math.round(num(displayRaw.fontSize, fallback.display.fontSize, 14, 64)),
     bottomPercent: Math.round(
       num(displayRaw.bottomPercent, fallback.display.bottomPercent, 0, 60),

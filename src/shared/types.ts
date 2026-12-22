@@ -82,6 +82,8 @@ export type DisplayMode = 'bilingual' | 'translated';
 
 export interface DisplaySettings {
   mode: DisplayMode;
+  /** Show the article-style full transcript panel over the player. */
+  showTranscript: boolean;
   /** px */
   fontSize: number;
   /** distance of the subtitle block from the bottom of the player, in % */

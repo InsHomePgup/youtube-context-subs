@@ -10,6 +10,7 @@ import {
   loadSettings,
   mergeSettings,
   parseGlossary,
+  saveSettings,
 } from '@/core/storage/settings';
 import { TranslateError } from '@/core/translate/client';
 import { TranslationScheduler } from '@/core/translate/scheduler';
@@ -39,6 +40,7 @@ import { InjectBridge } from './bridge';
 import { DomCaptionWatcher } from './domCaptions';
 import { SubtitleOverlay } from './overlay';
 import { isContentMessage, parseTranslateResponse, toPlayerInfo } from './protocol';
+import { TranscriptPanel } from './transcriptPanel';
 
 interface LiveCue {
   id: number;
@@ -66,6 +68,11 @@ export class ContentController {
   private settings: ExtensionSettings = mergeSettings(undefined);
   private readonly bridge = new InjectBridge();
   private readonly overlay = new SubtitleOverlay();
+  private readonly panel = new TranscriptPanel({
+    onSeek: (timeSec) => this.onPanelSeek(timeSec),
+    onTranslateAll: () => this.prefetchAll(),
+    onClose: () => this.closePanel(),
+  });
   private started = false;
 
   private playerEl: HTMLElement | null = null;
@@ -98,6 +105,9 @@ export class ContentController {
   private livePrevious: ContextPair[] = [];
   private domWatcher: DomCaptionWatcher | null = null;
   private domNoLineTimer = 0;
+  private livePanelTotal = 0;
+  private livePanelTranslated = 0;
+  private lastSchedulerTranslated = 0;
 
   private asrActive = false;
   private asrChunks = 0;
@@ -204,6 +214,7 @@ export class ContentController {
     if (adShowing !== this.wasAd) {
       this.wasAd = adShowing;
       this.overlay.setVisible(this.settings.enabled && !adShowing);
+      this.updatePanelVisibility();
     }
     if (adShowing) return;
 
@@ -221,11 +232,18 @@ export class ContentController {
       document.querySelector<HTMLElement>('#movie_player') ??
       document.querySelector<HTMLElement>('.html5-video-player');
     if (!player) return;
-    if (player !== this.playerEl || !this.overlay.isAttached()) {
+    if (
+      player !== this.playerEl ||
+      !this.overlay.isAttached() ||
+      !this.panel.isAttached()
+    ) {
       this.playerEl = player;
       this.overlay.attach(player);
+      this.panel.attach(player);
       this.overlay.applyDisplay(this.settings.display);
+      this.panel.applyDisplay(this.settings.display);
       this.overlay.setVisible(this.settings.enabled && !this.wasAd);
+      this.updatePanelVisibility();
       this.bindVideo(player.querySelector('video'));
     } else if (!this.videoEl || !this.videoEl.isConnected) {
       this.bindVideo(player.querySelector('video'));
@@ -279,6 +297,13 @@ export class ContentController {
     this.clearCaptureWaiters();
     this.overlay.clearCaption();
     this.overlay.setStatus('hidden', '');
+    this.panel.setSentences([]);
+    this.panel.clearTranslations();
+    this.panel.setEmptyHint('正在读取字幕文稿…');
+    this.panel.setActiveSentence(null);
+    this.livePanelTotal = 0;
+    this.livePanelTranslated = 0;
+    this.lastSchedulerTranslated = 0;
     if (this.asrActive) {
       this.asrActive = false;
       this.liveMode = 'none';
@@ -317,12 +342,15 @@ export class ContentController {
         this.message = '请打开 YouTube 视频观看页';
         this.overlay.setVisible(false);
         this.overlay.setStatus('hidden', '');
+        this.panel.setEmptyHint(this.message);
+        this.updatePanelVisibility();
         return;
       }
 
       this.phase = 'loading';
       this.message = '正在读取视频信息…';
       this.overlay.setStatus('info', this.message);
+      this.panel.setEmptyHint('正在读取视频信息…');
 
       const info = await this.getPlayerInfo(gen);
       if (gen !== this.generation) return;
@@ -333,6 +361,7 @@ export class ContentController {
 
       this.pageKind = info.pageKind;
       this.meta = { title: info.title, channel: info.channel, description: info.description };
+      this.updatePanelVisibility();
       if (info.pageKind !== 'watch') {
         this.phase = 'unsupported';
         this.message =
@@ -343,6 +372,8 @@ export class ContentController {
               : '请打开 YouTube 视频观看页';
         this.overlay.setVisible(false);
         this.overlay.setStatus('hidden', '');
+        this.panel.setEmptyHint(this.message);
+        this.updatePanelVisibility();
         return;
       }
 
@@ -351,6 +382,7 @@ export class ContentController {
         this.message = '';
         this.overlay.setVisible(false);
         this.overlay.setStatus('hidden', '');
+        this.updatePanelVisibility();
         return;
       }
       await this.beginPipeline(gen, info);
@@ -380,6 +412,8 @@ export class ContentController {
     this.errorCode = code;
     this.overlay.setVisible(this.settings.enabled);
     this.overlay.setStatus('error', message, { label: '重试', onClick: () => this.retry() });
+    this.panel.setEmptyHint(message);
+    this.updatePanelVisibility();
   }
 
   // ---------------- caption acquisition ----------------
@@ -528,6 +562,7 @@ export class ContentController {
     this.errorCode = undefined;
     this.overlay.setVisible(true);
     this.overlay.setStatus('info', this.message);
+    this.panel.setEmptyHint('正在获取字幕…');
 
     await this.refreshCapturesFromBridge(gen);
     if (gen !== this.generation) return;
@@ -552,6 +587,11 @@ export class ContentController {
       this.message = '该视频没有可用字幕轨道；可在扩展弹窗开启实时 AI 语音识别';
       this.track = null;
       this.sentences = [];
+      this.panel.setSentences([]);
+      this.panel.clearTranslations();
+      this.panel.setEmptyHint('该视频没有可用字幕轨道；可在扩展弹窗开启实时 AI 语音识别');
+      this.updatePanelProgress();
+      this.updatePanelVisibility();
       this.overlay.setStatus('warn', '未找到字幕；可在扩展弹窗开启实时 AI 语音识别');
       return;
     }
@@ -578,6 +618,9 @@ export class ContentController {
     }
 
     this.sentences = sentences;
+    this.panel.setSentences(sentences);
+    this.livePanelTotal = 0;
+    this.livePanelTranslated = 0;
     this.phase = 'ready';
     this.message = '';
     this.errorCode = undefined;
@@ -590,6 +633,14 @@ export class ContentController {
     this.liveMode = 'dom';
     this.liveCue = null;
     this.livePrevious = [];
+    this.livePanelTotal = 0;
+    this.livePanelTranslated = 0;
+    if (this.sentences.length === 0) {
+      this.panel.setSentences([]);
+      this.panel.clearTranslations();
+      this.panel.setEmptyHint('正在尝试实时翻译页面字幕…');
+      this.updatePanelProgress();
+    }
     this.overlay.setVisible(this.settings.enabled);
     this.overlay.setStatus('info', '正在尝试实时翻译页面字幕…');
 
@@ -613,6 +664,10 @@ export class ContentController {
       if (gen !== this.generation || this.liveMode !== 'dom') return;
       this.stopDomFallback();
       this.liveMode = 'none';
+      this.panel.setSentences([]);
+      this.panel.clearTranslations();
+      this.livePanelTotal = 0;
+      this.livePanelTranslated = 0;
       this.fail(
         '无法读取该视频的字幕（YouTube 可能更新了接口）；可重试，或在扩展弹窗开启实时 AI 语音识别',
       );
@@ -669,6 +724,8 @@ export class ContentController {
       onError: (message, code) => this.onSchedulerError(message, code),
     });
     this.scheduler = scheduler;
+    this.panel.clearTranslations();
+    this.lastSchedulerTranslated = 0;
     this.errorTranslatedCount = undefined;
     this.overlay.setStatus('hidden', '');
     const t = this.videoEl?.currentTime ?? 0;
@@ -697,6 +754,12 @@ export class ContentController {
     if (this.phase === 'ready' && progress) {
       this.message = progress.total > 0 ? `已翻译 ${progress.translated}/${progress.total} 句` : '';
     }
+    if (progress) {
+      this.lastSchedulerTranslated = progress.translated;
+      const map = this.scheduler?.getTranslatedMap();
+      if (map) this.panel.syncTranslations(map);
+    }
+    this.updatePanelProgress();
     this.refreshRender();
   }
 
@@ -717,6 +780,7 @@ export class ContentController {
     this.message = message;
     this.errorTranslatedCount = this.scheduler?.getProgress().translated ?? 0;
     this.overlay.setStatus('error', message, { label: '重试', onClick: () => this.retry() });
+    this.updatePanelProgress();
     this.refreshRender();
   }
 
@@ -773,9 +837,18 @@ export class ContentController {
     this.lastRenderedKey = '';
     this.lastPlayhead = -1;
     this.overlay.clearCaption();
+    this.panel.setSentences([]);
+    this.panel.clearTranslations();
+    this.panel.setEmptyHint('正在重新获取字幕…');
+    this.panel.setActiveSentence(null);
+    this.livePanelTotal = 0;
+    this.livePanelTranslated = 0;
+    this.lastSchedulerTranslated = 0;
+    this.updatePanelProgress();
     if (!this.settings.enabled) {
       this.phase = 'disabled';
       this.overlay.setVisible(false);
+      this.updatePanelVisibility();
       return;
     }
     this.phase = 'loading';
@@ -790,10 +863,13 @@ export class ContentController {
       return;
     }
     this.pageKind = info.pageKind;
+    this.updatePanelVisibility();
     if (this.pageKind !== 'watch') {
       this.phase = 'unsupported';
       this.overlay.setVisible(false);
       this.overlay.setStatus('hidden', '');
+      this.panel.setEmptyHint('请打开 YouTube 视频观看页');
+      this.updatePanelVisibility();
       return;
     }
     this.meta = {
@@ -812,6 +888,12 @@ export class ContentController {
     const id = ++this.liveSeq;
     const cue: LiveCue = { id, src: text, showFrom: t, showUntil: t + showSeconds };
     this.liveCue = cue;
+    const panelLive = this.liveMode !== 'none' && this.sentences.length === 0;
+    if (panelLive) {
+      this.panel.appendSentence({ id, start: t, end: t + showSeconds, text });
+      this.livePanelTotal += 1;
+      this.updatePanelProgress();
+    }
 
     const settings = this.settings;
     const payload: TranslateBatchPayload = {
@@ -833,6 +915,11 @@ export class ContentController {
       .then((items) => {
         const tgt = items.find((it) => it.id === id)?.text;
         this.livePrevious = [...this.livePrevious.slice(-3), tgt ? { src: text, tgt } : { src: text }];
+        if (tgt && this.liveMode !== 'none' && this.sentences.length === 0) {
+          this.panel.setTranslation(id, tgt);
+          this.livePanelTranslated += 1;
+          this.updatePanelProgress();
+        }
         if (this.liveCue?.id === id && tgt) {
           this.liveCue.tgt = tgt;
           this.refreshRender(true);
@@ -862,6 +949,13 @@ export class ContentController {
     this.liveCue = null;
     this.livePrevious = [];
     this.liveSeq = 0;
+    this.livePanelTotal = 0;
+    this.livePanelTranslated = 0;
+    if (this.sentences.length === 0) {
+      this.panel.setSentences([]);
+      this.panel.clearTranslations();
+      this.panel.setEmptyHint('实时 AI 识别中：已识别的内容会按段落追加到文稿…');
+    }
     this.phase = 'asr';
     this.message = '实时 AI 语音识别中';
     this.errorCode = undefined;
@@ -869,6 +963,7 @@ export class ContentController {
     this.overlay.setVisible(this.settings.enabled);
     this.overlay.clearCaption();
     this.overlay.setStatus('info', '实时 AI 识别中，等待音频分片…');
+    this.updatePanelProgress();
   }
 
   private exitAsrMode(): void {
@@ -884,6 +979,7 @@ export class ContentController {
 
     if (!this.settings.enabled) {
       this.phase = 'disabled';
+      this.updatePanelVisibility();
       return;
     }
     if (this.pageKind !== 'watch') return;
@@ -898,6 +994,8 @@ export class ContentController {
       this.phase = 'no-captions';
       this.message = '该视频没有可用字幕轨道；可在扩展弹窗开启实时 AI 语音识别';
       this.overlay.setStatus('warn', '未找到字幕；可在扩展弹窗开启实时 AI 语音识别');
+      this.updatePanelProgress();
+      this.updatePanelVisibility();
     }
   }
 
@@ -926,6 +1024,8 @@ export class ContentController {
 
   private applySettingsChange(prev: ExtensionSettings, next: ExtensionSettings): void {
     this.overlay.applyDisplay(next.display);
+    this.panel.applyDisplay(next.display);
+    this.updatePanelVisibility();
 
     const enabledChanged = prev.enabled !== next.enabled;
     const translationChanged =
@@ -958,8 +1058,10 @@ export class ContentController {
         this.errorTranslatedCount = undefined;
         this.overlay.clearCaption();
         this.overlay.setStatus('hidden', '');
+        this.panel.setActiveSentence(null);
       }
       this.overlay.setVisible(false);
+      this.updatePanelVisibility();
       return;
     }
 
@@ -997,6 +1099,62 @@ export class ContentController {
     }
   }
 
+  // ---------------- transcript panel / helpers ----------------
+
+  private updatePanelVisibility(): void {
+    const show =
+      this.settings.enabled &&
+      this.settings.display.showTranscript &&
+      this.pageKind === 'watch' &&
+      !this.wasAd;
+    this.panel.setVisible(show);
+    if (show) this.updatePanelProgress();
+  }
+
+  private updatePanelProgress(): void {
+    const useLivePanel =
+      this.sentences.length === 0 &&
+      (this.liveMode !== 'none' || this.livePanelTotal > 0);
+    if (useLivePanel) {
+      this.panel.setProgress(this.livePanelTranslated, this.livePanelTotal, false);
+      return;
+    }
+    const progress = this.scheduler?.getProgress();
+    const translated = progress?.translated ?? this.lastSchedulerTranslated;
+    const canTranslateAll =
+      this.settings.enabled &&
+      this.pageKind === 'watch' &&
+      !this.asrActive &&
+      this.liveMode === 'none' &&
+      this.sentences.length > 0;
+    this.panel.setProgress(translated, this.sentences.length, canTranslateAll);
+  }
+
+  private onPanelSeek(timeSec: number): void {
+    if (!this.videoEl) return;
+    const duration = this.videoEl.duration;
+    let target = Math.max(0, timeSec);
+    if (Number.isFinite(duration) && duration > 0) target = Math.min(target, duration);
+    try {
+      this.videoEl.currentTime = target;
+    } catch {
+      return;
+    }
+    this.lastPlayhead = target;
+    this.scheduler?.setPlayhead(target);
+    this.refreshRender(true);
+  }
+
+  private closePanel(): void {
+    const next: ExtensionSettings = {
+      ...this.settings,
+      display: { ...this.settings.display, showTranscript: false },
+    };
+    this.settings = next;
+    this.panel.setVisible(false);
+    void saveSettings(next).catch(() => {});
+  }
+
   // ---------------- rendering / state ----------------
 
   private refreshRender(force = false): void {
@@ -1004,7 +1162,9 @@ export class ContentController {
 
     if (this.liveMode !== 'none') {
       const cue = this.liveCue;
+      const panelLive = this.sentences.length === 0;
       if (!cue) {
+        if (panelLive) this.panel.setActiveSentence(null);
         if (this.lastRenderedKey !== '') {
           this.lastRenderedKey = '';
           this.overlay.clearCaption();
@@ -1012,7 +1172,9 @@ export class ContentController {
         return;
       }
       const t = this.videoEl?.currentTime ?? 0;
-      if (t + 0.5 >= cue.showFrom && t <= cue.showUntil + 0.4) {
+      const active = t + 0.5 >= cue.showFrom && t <= cue.showUntil + 0.4;
+      if (panelLive) this.panel.setActiveSentence(active ? cue.id : null);
+      if (active) {
         const key = `live|${cue.id}|${cue.tgt ?? ''}|${this.settings.display.mode}`;
         if (force || key !== this.lastRenderedKey) {
           this.lastRenderedKey = key;
@@ -1026,6 +1188,7 @@ export class ContentController {
     }
 
     if (this.phase !== 'ready' && this.phase !== 'error') {
+      this.panel.setActiveSentence(null);
       if (this.lastRenderedKey !== '' && this.sentences.length === 0) {
         this.lastRenderedKey = '';
         this.overlay.clearCaption();
@@ -1036,6 +1199,7 @@ export class ContentController {
     const t = this.videoEl?.currentTime ?? 0;
     const index = findActiveSentenceIndex(this.sentences, t);
     if (index < 0) {
+      this.panel.setActiveSentence(null);
       if (this.lastRenderedKey !== 'none') {
         this.lastRenderedKey = 'none';
         this.overlay.clearCaption();
@@ -1044,6 +1208,7 @@ export class ContentController {
     }
 
     const sentence = this.sentences[index]!;
+    this.panel.setActiveSentence(sentence.id);
     const tgt = this.scheduler?.getTranslatedMap().get(sentence.id);
     const key = `s|${sentence.id}|${tgt ?? ''}|${this.settings.display.mode}`;
     if (!force && key === this.lastRenderedKey) return;
@@ -1063,7 +1228,7 @@ export class ContentController {
       message: this.message,
       errorCode: this.errorCode,
       sentences: this.sentences.length,
-      translated: progress?.translated ?? 0,
+      translated: progress?.translated ?? this.lastSchedulerTranslated,
       asrActive: this.asrActive,
       asrChunks: this.asrChunks,
       asrError: this.asrError,

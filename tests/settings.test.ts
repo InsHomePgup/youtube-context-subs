@@ -56,6 +56,8 @@ describe('mergeSettings', () => {
     expect(
       mergeSettings({ display: { mode: 'translated' } }).display.mode,
     ).toBe('translated');
+    expect(mergeSettings({ display: { showTranscript: true } }).display.showTranscript).toBe(true);
+    expect(mergeSettings({}).display.showTranscript).toBe(false);
   });
 });
 
@@ -65,7 +67,7 @@ describe('mergePartialSettings', () => {
       targetLang: 'ja',
       enabled: false,
       api: { baseUrl: 'https://old.test/v1', apiKey: 'old-key', model: 'old-model' },
-      display: { fontSize: 40, mode: 'translated' },
+      display: { fontSize: 40, mode: 'translated', showTranscript: true },
       context: { glossaryText: 'a=甲' },
     });
     const merged = mergePartialSettings(current, {
@@ -85,6 +87,7 @@ describe('mergePartialSettings', () => {
     expect(merged.enabled).toBe(false);
     expect(merged.display.fontSize).toBe(22);
     expect(merged.display.mode).toBe('translated');
+    expect(merged.display.showTranscript).toBe(true);
     expect(merged.context.glossaryText).toBe('a=甲');
   });
 
